@@ -117,8 +117,8 @@ namespace SdtdServerKit.Commands
                     var itemClass = itemValue.ItemClass;
                     if (itemClass != null && itemClass is not ItemClassModifier && itemClass.Stacknumber.Value <= 1)
                     {
-                        itemValue.Modifications = new ItemValue[Math.Min(255, (int)EffectManager.GetValue(PassiveEffects.ModSlots, itemValue, global::Utils.FastMax(0, itemValue.Quality - 1)))];
-                        itemValue.CosmeticMods = new ItemValue[itemClass.HasAnyTags(ItemClassModifier.CosmeticItemTags) ? 1 : 0];
+                        itemValue.modifications = new ItemValue[Math.Min(255, (int)EffectManager.GetValue(PassiveEffects.ModSlots, itemValue, global::Utils.FastMax(0, itemValue.Quality - 1)))];
+                        itemValue.cosmeticMods = new ItemValue[itemClass.HasAnyTags(ItemClassModifier.CosmeticItemTags) ? 1 : 0];
                     }
 
                     if (args.Count > 4 && float.TryParse(args[4], out float durability))

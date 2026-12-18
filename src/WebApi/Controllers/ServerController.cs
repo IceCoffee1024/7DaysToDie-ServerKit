@@ -361,7 +361,7 @@ namespace SdtdServerKit.WebApi.Controllers
 
             var result = new List<NameDescValue>();
 
-            string path = Path.Combine(AppContext.BaseDirectory, ModApi.AppSettings.ServerSettingsFileName);
+            string path = ModApi.ResolveServerSettingsPath();
             var xmlDocument = new XmlDocument();
             xmlDocument.Load(path);
             var xmlRoot = xmlDocument.DocumentElement;
@@ -395,8 +395,14 @@ namespace SdtdServerKit.WebApi.Controllers
         [Route(nameof(Settings))]
         public IHttpActionResult Settings([FromBody] Dictionary<string, string> model)
         {
-            string path = Path.Combine(AppContext.BaseDirectory, ModApi.AppSettings.ServerSettingsFileName);
+            string path = ModApi.ResolveServerSettingsPath();
+            byte[] originalBytes = File.ReadAllBytes(path);
+            bool hasUtf8Bom = originalBytes.Length >= 3 && originalBytes[0] == 0xEF && originalBytes[1] == 0xBB && originalBytes[2] == 0xBF;
+            string rawText = Encoding.UTF8.GetString(originalBytes);
+            bool usesCrlf = rawText.Contains("\r\n");
+
             var xmlDocument = new XmlDocument();
+            xmlDocument.PreserveWhitespace = true;
             xmlDocument.Load(path);
             var rootNode = xmlDocument.SelectSingleNode("ServerSettings");
 
@@ -409,7 +415,17 @@ namespace SdtdServerKit.WebApi.Controllers
                 }
             }
 
-            xmlDocument.Save(path);
+            var writerSettings = new XmlWriterSettings
+            {
+                Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: hasUtf8Bom),
+                Indent = true,
+                NewLineChars = usesCrlf ? "\r\n" : "\n",
+                NewLineHandling = NewLineHandling.Replace
+            };
+            using (var writer = XmlWriter.Create(path, writerSettings))
+            {
+                xmlDocument.Save(writer);
+            }
             return Ok();
         }
     }

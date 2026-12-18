@@ -64,7 +64,7 @@
                         {
                             entity.PlayOneShot("keystone_destroyed", false, false, false);
                         }
-                        GameManager.Instance.SavePersistentPlayerData();
+                        persistentPlayerList.SavePersistentPlayerData();
                     }
                 }
                 else if (args.Count == 3)
@@ -88,7 +88,7 @@
                             entity.PlayOneShot("keystone_destroyed", false, false, false);
                         }
 
-                        GameManager.Instance.SavePersistentPlayerData();
+                        persistentPlayerList.SavePersistentPlayerData();
                     }
                 }
                 else

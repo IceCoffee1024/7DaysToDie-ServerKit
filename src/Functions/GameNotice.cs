@@ -34,9 +34,50 @@ namespace SdtdServerKit.Functions
         /// <inheritdoc/>
         protected override void OnSettingsChanged()
         {
-            _timer.Interval = Settings.RotatingInterval;
+            _timer.Interval = Math.Max(1, Settings.RotatingInterval);
             _timer.IsEnabled = Settings.IsEnabled;
             _lastRotatingIndex = 0;
+        }
+
+        private static void DispatchGlobalChatLines(string? rawMessage)
+        {
+            if (string.IsNullOrWhiteSpace(rawMessage))
+            {
+                return;
+            }
+
+            string senderName = ConfigManager.GlobalSettings.GlobalServerName;
+            if (string.IsNullOrEmpty(senderName))
+            {
+                senderName = Localization.Get("xuiChatServer", false);
+            }
+
+            string[] lines = rawMessage!.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
+            foreach (string rawLine in lines)
+            {
+                string line = rawLine.TrimEnd();
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                string formatted = global::Utils.CreateGameMessage(senderName, line);
+                void SendOne()
+                {
+                    GameManager.Instance.ChatMessageServer(
+                        ModApi.CmdExecuteDelegate,
+                        EChatType.Global,
+                        _senderEntityId: -1,
+                        formatted,
+                        null,
+                        EMessageSender.None);
+                }
+
+                if (ThreadManager.IsMainThread())
+                {
+                    SendOne();
+                }
+                else
+                {
+                    ModApi.MainThreadSyncContext.Send(_ => SendOne(), null);
+                }
+            }
         }
 
         private void OnPlayerSpawnedInWorld(SpawnedPlayer spawnedPlayer)
@@ -49,7 +90,37 @@ namespace SdtdServerKit.Functions
                     case Models.RespawnType.EnterMultiplayer:
                     // Old player spawning
                     case Models.RespawnType.JoinMultiplayer:
-                        SendMessageToPlayer(spawnedPlayer.PlayerId, FormatCmd(Settings.WelcomeNotice, spawnedPlayer));
+                        if (!string.IsNullOrWhiteSpace(Settings.WelcomeNotice))
+                        {
+                            string formatted = FormatCmd(Settings.WelcomeNotice, spawnedPlayer);
+                            string senderName = ConfigManager.GlobalSettings.WhisperServerName;
+                            if (string.IsNullOrEmpty(senderName))
+                            {
+                                senderName = Localization.Get("xuiChatServer", false);
+                            }
+                            foreach (string rawLine in formatted.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))
+                            {
+                                string line = rawLine.TrimEnd();
+                                if (string.IsNullOrWhiteSpace(line)) continue;
+                                var cInfo = ConsoleHelper.ParseParamIdOrName(spawnedPlayer.PlayerId);
+                                if (cInfo != null)
+                                {
+                                    string msg = global::Utils.CreateGameMessage(senderName, line);
+                                    void SendPm()
+                                    {
+                                        GameManager.Instance.ChatMessageServer(
+                                            ModApi.CmdExecuteDelegate,
+                                            EChatType.Whisper,
+                                            _senderEntityId: -1,
+                                            msg,
+                                            new List<int> { cInfo.entityId },
+                                            EMessageSender.None);
+                                    }
+                                    if (ThreadManager.IsMainThread()) SendPm();
+                                    else ModApi.MainThreadSyncContext.Send(_ => SendPm(), null);
+                                }
+                            }
+                        }
                         break;
                 }
             }
@@ -77,12 +148,12 @@ namespace SdtdServerKit.Functions
                     }
 
                     string message = rotatingNotices[_lastRotatingIndex];
-                    if(string.IsNullOrEmpty(message) == false)
-                    {
-                        SendGlobalMessage(FormatCmd(message));
-                    }
-                    
                     _lastRotatingIndex++;
+
+                    if(string.IsNullOrWhiteSpace(message) == false)
+                    {
+                        DispatchGlobalChatLines(FormatCmd(message));
+                    }
                 }
             }
             catch (Exception ex)
@@ -129,14 +200,14 @@ namespace SdtdServerKit.Functions
                     {
                         if(string.IsNullOrEmpty(Settings.BloodMoonNotice2) == false)
                         {
-                            SendGlobalMessage(StringTemplate.Render(Settings.BloodMoonNotice2, gameNoticeVariables));
+                            DispatchGlobalChatLines(StringTemplate.Render(Settings.BloodMoonNotice2, gameNoticeVariables));
                         }
                     }
                     else
                     {
                         if(string.IsNullOrEmpty(Settings.BloodMoonNotice1) == false)
                         {
-                            SendGlobalMessage(StringTemplate.Render(Settings.BloodMoonNotice1, gameNoticeVariables));
+                            DispatchGlobalChatLines(StringTemplate.Render(Settings.BloodMoonNotice1, gameNoticeVariables));
                         }
                     }
                 }
@@ -147,14 +218,14 @@ namespace SdtdServerKit.Functions
                     {
                         if (string.IsNullOrEmpty(Settings.BloodMoonNotice3) == false)
                         {
-                            SendGlobalMessage(StringTemplate.Render(Settings.BloodMoonNotice3, gameNoticeVariables));
+                            DispatchGlobalChatLines(StringTemplate.Render(Settings.BloodMoonNotice3, gameNoticeVariables));
                         }
                     }
                     else
                     {
                         if (string.IsNullOrEmpty(Settings.BloodMoonNotice1) == false)
                         {
-                            SendGlobalMessage(StringTemplate.Render(Settings.BloodMoonNotice1, gameNoticeVariables));
+                            DispatchGlobalChatLines(StringTemplate.Render(Settings.BloodMoonNotice1, gameNoticeVariables));
                         }
                     }
                 }

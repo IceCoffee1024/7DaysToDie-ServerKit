@@ -338,11 +338,8 @@ namespace SdtdServerKit.TraderProtectAreas
                 return;
             }
 
-            foreach (var ta in _injectedAreas.Values)
-            {
-                traderAreas.Remove(ta);
-            }
-            RecomputeProtectSizeXMaxUnsafe(decorator);
+            var removeSet = new HashSet<TraderArea>(_injectedAreas.Values);
+            RebuildRemainingTradersUnsafe(decorator, removeSet);
         }
 
         /// <summary>
@@ -356,34 +353,31 @@ namespace SdtdServerKit.TraderProtectAreas
                 return;
             }
 
+            RebuildRemainingTradersUnsafe(decorator, new HashSet<TraderArea> { ta });
+        }
+
+        private static void RebuildRemainingTradersUnsafe(DynamicPrefabDecorator decorator, HashSet<TraderArea> removeSet)
+        {
             var areas = decorator.GetTraderAreas();
             if (areas == null)
             {
                 return;
             }
 
-            areas.Remove(ta);
-            RecomputeProtectSizeXMaxUnsafe(decorator);
-        }
-
-        /// <summary>
-        /// 重新计算 ProtectSizeXMax
-        /// </summary>
-        private static void RecomputeProtectSizeXMaxUnsafe(DynamicPrefabDecorator decorator)
-        {
-            int max = 0;
-            var areas = decorator.GetTraderAreas();
-            if (areas != null)
+            var kept = new List<TraderArea>(areas.Count);
+            for (int i = 0; i < areas.Count; i++)
             {
-                for (int i = 0; i < areas.Count; i++)
+                var item = areas[i];
+                if (item != null && !removeSet.Contains(item))
                 {
-                    if (areas[i].ProtectSize.x > max)
-                    {
-                        max = areas[i].ProtectSize.x;
-                    }
+                    kept.Add(item);
                 }
             }
-            decorator.ProtectSizeXMax = max;
+            decorator.ClearTraders();
+            for (int i = 0; i < kept.Count; i++)
+            {
+                decorator.AddTrader(kept[i]);
+            }
         }
 
         /// <summary>
@@ -398,7 +392,7 @@ namespace SdtdServerKit.TraderProtectAreas
 
             var position = new Vector3i(minX, 0, minZ);
             var size = new Vector3i(maxX - minX, 255, maxZ - minZ);
-            var teleportVolumes = new List<Prefab.PrefabTeleportVolume>();
+            var teleportVolumes = new PrefabVolumes.PrefabTeleportVolumeList(null);
             return new TraderArea(position, size, Vector3i.zero, teleportVolumes);
         }
 

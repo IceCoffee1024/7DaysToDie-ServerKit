@@ -191,6 +191,8 @@ namespace SdtdServerKit.Functions
             SendAreaRulesToClient(player.EntityId, killMode, dropOnDeath, landClaimOnline, landClaimOffline, buffName, previousBuff);
         }
 
+        private static bool _loggedClaimGuardYield;
+
         /// <summary>
         /// 向指定客户端下发命令
         /// </summary>
@@ -206,10 +208,18 @@ namespace SdtdServerKit.Functions
                     .Setup($"sgs PlayerKillingMode {killMode}", true));
                 clientInfo.SendPackage(NetPackageManager.GetPackage<NetPackageConsoleCmdClient>()
                     .Setup($"sgs DropOnDeath {dropOnDeath}", true));
-                clientInfo.SendPackage(NetPackageManager.GetPackage<NetPackageConsoleCmdClient>()
-                    .Setup($"sgs LandClaimOnlineDurabilityModifier {landClaimOnline}", true));
-                clientInfo.SendPackage(NetPackageManager.GetPackage<NetPackageConsoleCmdClient>()
-                    .Setup($"sgs LandClaimOfflineDurabilityModifier {landClaimOffline}", true));
+                if (!PerfGatewayCompat.IsClaimGuardActive())
+                {
+                    clientInfo.SendPackage(NetPackageManager.GetPackage<NetPackageConsoleCmdClient>()
+                        .Setup($"sgs LandClaimOnlineDurabilityModifier {landClaimOnline}", true));
+                    clientInfo.SendPackage(NetPackageManager.GetPackage<NetPackageConsoleCmdClient>()
+                        .Setup($"sgs LandClaimOfflineDurabilityModifier {landClaimOffline}", true));
+                }
+                else if (!_loggedClaimGuardYield)
+                {
+                    _loggedClaimGuardYield = true;
+                    CustomLogger.Info("检测到 7DTDPerfAC 领地防护 (claim_guard) 已启用，PVP/PVE 区域规则自动避让领地耐久系数同步。");
+                }
 
                 if (!string.IsNullOrEmpty(previousBuff)
                     && !string.Equals(previousBuff, buffName, StringComparison.Ordinal))
@@ -267,10 +277,13 @@ namespace SdtdServerKit.Functions
                             .Setup($"sgs PlayerKillingMode {killMode}", true));
                         clientInfo.SendPackage(NetPackageManager.GetPackage<NetPackageConsoleCmdClient>()
                             .Setup($"sgs DropOnDeath {dropOnDeath}", true));
-                        clientInfo.SendPackage(NetPackageManager.GetPackage<NetPackageConsoleCmdClient>()
-                            .Setup($"sgs LandClaimOnlineDurabilityModifier {onlineMod}", true));
-                        clientInfo.SendPackage(NetPackageManager.GetPackage<NetPackageConsoleCmdClient>()
-                            .Setup($"sgs LandClaimOfflineDurabilityModifier {offlineMod}", true));
+                        if (!PerfGatewayCompat.IsClaimGuardActive())
+                        {
+                            clientInfo.SendPackage(NetPackageManager.GetPackage<NetPackageConsoleCmdClient>()
+                                .Setup($"sgs LandClaimOnlineDurabilityModifier {onlineMod}", true));
+                            clientInfo.SendPackage(NetPackageManager.GetPackage<NetPackageConsoleCmdClient>()
+                                .Setup($"sgs LandClaimOfflineDurabilityModifier {offlineMod}", true));
+                        }
 
                         foreach (var buff in buffsToClear)
                         {

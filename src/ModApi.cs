@@ -215,6 +215,17 @@ namespace SdtdServerKit
                 {
                     AppSettings = appSettings;
                 }
+
+                if (string.IsNullOrWhiteSpace(AppSettings.ServerSettingsFileName)
+                    || string.Equals(AppSettings.ServerSettingsFileName, "serverconfig.xml", StringComparison.OrdinalIgnoreCase))
+                {
+                    string? cmdConfigFile = TryGetCommandLineConfigFile();
+                    if (!string.IsNullOrEmpty(cmdConfigFile))
+                    {
+                        AppSettings.ServerSettingsFileName = cmdConfigFile!;
+                    }
+                }
+
                 CustomLogger.Configure(AppSettings.LogLevel, AppSettings.EnableConsoleOutput);
             }
             catch (Exception ex)
@@ -241,13 +252,14 @@ namespace SdtdServerKit
             File.WriteAllText(path, json, Encoding.UTF8);
         }
 
+        private static IDisposable? _owinHost;
         private static WebSocketServer? _webSocketServer;
         private static void StartupOwinHost()
         {
             try
             {
                 string webUrl = AppSettings.WebUrl;
-                WebApp.Start<Startup>(webUrl);
+                _owinHost = WebApp.Start<Startup>(webUrl);
                 CustomLogger.Info("SdtdServerKit Web App Server running on " + webUrl);
             }
             catch (Exception ex)
@@ -274,6 +286,14 @@ namespace SdtdServerKit
             {
                 throw new Exception("Startup Web Socket failed.", ex);
             }
+        }
+
+        private static void ShutdownWebAndSocketServices()
+        {
+            try { _webSocketServer?.Stop(); } catch { }
+            _webSocketServer = null;
+            try { _owinHost?.Dispose(); } catch { }
+            _owinHost = null;
         }
 
         /// <summary>
@@ -305,25 +325,85 @@ namespace SdtdServerKit
         {
             Functions.MapTileRenderer.OnChunkColorsDone(_data.Chunk);
         }
+        private static int _standbyWatcherStarted;
+        private static int _standbyRestored;
+        private static volatile bool _runtimeHandlersAttached;
+
+        internal static string ResolveServerSettingsPath()
+        {
+            string configured = AppSettings?.ServerSettingsFileName ?? "serverconfig.xml";
+            if (Path.IsPathRooted(configured))
+            {
+                return configured;
+            }
+
+            string candidate = Path.Combine(AppContext.BaseDirectory, configured);
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            try
+            {
+                string gameAppPath = GameIO.GetApplicationPath();
+                if (!string.IsNullOrEmpty(gameAppPath))
+                {
+                    string alt = Path.Combine(gameAppPath, configured);
+                    if (File.Exists(alt))
+                    {
+                        return alt;
+                    }
+                }
+            }
+            catch
+            {
+            }
+
+            return candidate;
+        }
+
+        private static string? TryGetCommandLineConfigFile()
+        {
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                for (int i = 0; i < args.Length; i++)
+                {
+                    string arg = args[i];
+                    if (arg.StartsWith("-configfile=", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return arg.Substring("-configfile=".Length).Trim().Trim('"');
+                    }
+                    if (arg.StartsWith("--configfile=", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return arg.Substring("--configfile=".Length).Trim().Trim('"');
+                    }
+                    if ((string.Equals(arg, "-configfile", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(arg, "--configfile", StringComparison.OrdinalIgnoreCase))
+                        && i + 1 < args.Length)
+                    {
+                        return args[i + 1].Trim().Trim('"');
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return null;
+        }
+
         private static void RegisterModEventHandlers()
         {
             try
             {
-                Log.LogCallbacks += ModEventHub.OnLogCallback;
-                ModEvents.GameAwake.RegisterHandler(ModEventHub.OnGameAwake);
-                ModEvents.GameStartDone.RegisterHandler(ModEventHub.OnGameStartDone);
-                ModEvents.GameShutdown.RegisterHandler(ModEventHub.OnGameShutdown);
-                ModEvents.PlayerLogin.RegisterHandler(ModEventHub.OnPlayerLogin);
-                ModEvents.PlayerSpawnedInWorld.RegisterHandler(ModEventHub.OnPlayerSpawnedInWorld);
-                ModEvents.EntityKilled.RegisterHandler(ModEventHub.OnEntityKilled);
-                ModEvents.PlayerDisconnected.RegisterHandler(ModEventHub.OnPlayerDisconnected);
-                ModEvents.SavePlayerData.RegisterHandler(ModEventHub.OnSavePlayerData);
-                ModEvents.ChatMessage.RegisterHandler(ModEventHub.OnChatMessage);
-                ModEvents.PlayerSpawning.RegisterHandler(ModEventHub.OnPlayerSpawning);
-                ModEvents.GameMessage.RegisterHandler(ModEventHub.OnGameMessage);
+                if (Utilities.PerfGatewayCompat.IsStandbyPendingCutover())
+                {
+                    ModEvents.GameStartDone.RegisterHandler(OnGameStartDoneStandbyGate);
+                    CustomLogger.Info("检测到 0_7DTDPerfGateway Standby 热重启备机模式，已延后数据库、Web 与运行时事件初始化等待切流接管。");
+                    return;
+                }
 
-                ModEventHub.GameStartDone += OnGameStartDone;
-
+                AttachRuntimeModEventHandlers();
                 CustomLogger.Debug("Registered mod event handlers success.");
             }
             catch (Exception ex)
@@ -332,11 +412,143 @@ namespace SdtdServerKit
             }
         }
 
+        private static void AttachRuntimeModEventHandlers()
+        {
+            if (_runtimeHandlersAttached)
+            {
+                return;
+            }
+            _runtimeHandlersAttached = true;
+
+            Log.LogCallbacks += ModEventHub.OnLogCallback;
+            ModEvents.GameAwake.RegisterHandler(ModEventHub.OnGameAwake);
+            ModEvents.GameStartDone.RegisterHandler(ModEventHub.OnGameStartDone);
+            ModEvents.GameShutdown.RegisterHandler(ModEventHub.OnGameShutdown);
+            ModEvents.PlayerLogin.RegisterHandler(ModEventHub.OnPlayerLogin);
+            ModEvents.PlayerSpawnedInWorld.RegisterHandler(ModEventHub.OnPlayerSpawnedInWorld);
+            ModEvents.EntityKilled.RegisterHandler(ModEventHub.OnEntityKilled);
+            ModEvents.PlayerDisconnected.RegisterHandler(ModEventHub.OnPlayerDisconnected);
+            ModEvents.SavePlayerData.RegisterHandler(ModEventHub.OnSavePlayerData);
+            ModEvents.ChatMessage.RegisterHandler(ModEventHub.OnChatMessage);
+            ModEvents.PlayerSpawning.RegisterHandler(ModEventHub.OnPlayerSpawning);
+            ModEvents.GameMessage.RegisterHandler(ModEventHub.OnGameMessage);
+
+            ModEventHub.GameStartDone -= OnGameStartDone;
+            ModEventHub.GameStartDone += OnGameStartDone;
+            ModEventHub.GameShutdown -= ShutdownWebAndSocketServices;
+            ModEventHub.GameShutdown += ShutdownWebAndSocketServices;
+        }
+
+        private static void OnGameStartDoneStandbyGate(ref ModEvents.SGameStartDoneData _data)
+        {
+            if (!Utilities.PerfGatewayCompat.IsStandbyPendingCutover())
+            {
+                if (Interlocked.Exchange(ref _standbyRestored, 1) == 0)
+                {
+                    AttachRuntimeModEventHandlers();
+                    OnGameStartDone();
+                }
+                return;
+            }
+
+            if (Interlocked.CompareExchange(ref _standbyWatcherStarted, 1, 0) == 0)
+            {
+                StartStandbyCutoverWatcher();
+            }
+        }
+
+        private static void StartStandbyCutoverWatcher()
+        {
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    while (!Utilities.PerfGatewayCompat.IsCutoverPromoted())
+                    {
+                        Thread.Sleep(50);
+                    }
+
+                    int webPort = Utilities.PerfGatewayCompat.TryParsePortFromUrl(AppSettings.WebUrl);
+                    int wsPort = AppSettings.WebSocketPort;
+                    int waitMs = 0;
+                    while (waitMs < 15000)
+                    {
+                        bool webFree = webPort <= 0 || Utilities.PerfGatewayCompat.IsTcpPortFree(webPort);
+                        bool wsFree = wsPort <= 0 || Utilities.PerfGatewayCompat.IsTcpPortFree(wsPort);
+                        if (webFree && wsFree)
+                        {
+                            break;
+                        }
+                        Thread.Sleep(50);
+                        waitMs += 50;
+                    }
+
+                    Thread.Sleep(250);
+
+                    ThreadManager.AddSingleTaskMainThread("SdtdServerKit.StandbyRestore", () =>
+                    {
+                        if (Interlocked.Exchange(ref _standbyRestored, 1) != 0)
+                        {
+                            return;
+                        }
+                        CustomLogger.Info("Standby 节点已切流转正，正在主线程恢复 TianYiSdtdServerKit 服务...");
+                        AttachRuntimeModEventHandlers();
+                        SyncConnectedPlayersAfterCutover();
+                        OnGameStartDone();
+                    });
+                }
+                catch (Exception ex)
+                {
+                    CustomLogger.Error(ex, "Standby cutover watcher failed.");
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "TianYiStandbyCutoverWatcher"
+            };
+            thread.Start();
+        }
+
+        private static void SyncConnectedPlayersAfterCutover()
+        {
+            try
+            {
+                var clients = ConnectionManager.Instance?.Clients?.List;
+                if (clients == null) return;
+                int synced = 0;
+                foreach (var cInfo in clients)
+                {
+                    if (cInfo == null || cInfo.InternalId == null) continue;
+                    if (!LivePlayerManager.TryGetByEntityId(cInfo.entityId, out _))
+                    {
+                        LivePlayerManager.Add(cInfo);
+                        synced++;
+                    }
+                }
+                if (synced > 0)
+                {
+                    CustomLogger.Info($"热重启切流后已同步 {synced} 名在线玩家到 LivePlayerManager。");
+                }
+            }
+            catch (Exception ex)
+            {
+                CustomLogger.Warn(ex, "SyncConnectedPlayersAfterCutover failed.");
+            }
+        }
+
         private static void OnGameStartDone()
         {
             try
             {
-                WorldStaticDataHook.ReplaceXmls();
+                if (IsGameStartDone)
+                {
+                    return;
+                }
+
+                if (AppSettings.EnableWorldXmlRewrite)
+                {
+                    WorldStaticDataHook.ReplaceXmls();
+                }
                 GlobalTimer.RegisterSubTimer(new SubTimer(SkyChangeTrigger.Callback, 1) { IsEnabled = true });
 
                 InitDependencyResolver();
@@ -434,6 +646,55 @@ namespace SdtdServerKit
             InitDatabase();
         }
 
+        private static void ConfigureLinuxSqliteProvider()
+        {
+            try
+            {
+                SQLitePCL.raw.SetProvider(new SQLitePCL.SQLite3Provider_sqlite3());
+                SQLitePCL.raw.sqlite3_libversion_number();
+                return;
+            }
+            catch (Exception primaryEx)
+            {
+                CustomLogger.Warn($"System libsqlite3.so.0 unavailable ({primaryEx.Message}); trying bundled e_sqlite3 fallback.");
+            }
+
+            try
+            {
+                string x64Dir = Path.Combine(AppContext.BaseDirectory, "7DaysToDieServer_Data", "MonoBleedingEdge", "x86_64");
+                string[] candidateSources = new[]
+                {
+                    Path.Combine(ModInstance.Path, "libe_sqlite3.so"),
+                    Path.Combine(ModInstance.Path, "runtimes", "linux-x64", "native", "libe_sqlite3.so"),
+                    Path.Combine(ModInstance.Path, "libsqlite3.so.0"),
+                    "/usr/lib/x86_64-linux-gnu/libsqlite3.so.0",
+                    "/usr/lib64/libsqlite3.so.0"
+                };
+
+                string? foundLib = candidateSources.FirstOrDefault(File.Exists);
+                if (foundLib != null && Directory.Exists(x64Dir))
+                {
+                    string targetESqlite = Path.Combine(x64Dir, "libe_sqlite3.so");
+                    if (!File.Exists(targetESqlite))
+                    {
+                        File.Copy(foundLib, targetESqlite, false);
+                    }
+                    string targetSqlite3 = Path.Combine(x64Dir, "libsqlite3.so.0");
+                    if (!File.Exists(targetSqlite3))
+                    {
+                        File.Copy(foundLib, targetSqlite3, false);
+                    }
+                }
+            }
+            catch (Exception copyEx)
+            {
+                CustomLogger.Warn($"Failed to stage native sqlite library into MonoBleedingEdge/x86_64: {copyEx.Message}");
+            }
+
+            SQLitePCL.raw.SetProvider(new SQLitePCL.SQLite3Provider_e_sqlite3());
+            SQLitePCL.raw.sqlite3_libversion_number();
+        }
+
         /// <summary>
         /// 初始化数据库
         /// </summary>
@@ -447,7 +708,7 @@ namespace SdtdServerKit
                 }
                 else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
                 {
-                    SQLitePCL.raw.SetProvider(new SQLitePCL.SQLite3Provider_sqlite3());
+                    ConfigureLinuxSqliteProvider();
                 }
                 SQLitePCL.raw.FreezeProvider();
 

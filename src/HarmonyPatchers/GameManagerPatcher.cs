@@ -31,6 +31,19 @@ namespace SdtdServerKit.HarmonyPatchers
             return true;
         }
 
+        private static bool IsLandClaimBlock(Block? block)
+        {
+            if (block == null) return false;
+            string name = block.GetBlockName() ?? string.Empty;
+            return name.IndexOf("keystone", StringComparison.OrdinalIgnoreCase) >= 0
+                || name.IndexOf("landclaim", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static Vector3i ResolveBlockPos(World? world, BlockChangeInfo info)
+        {
+            return world != null ? info.blockValueRef.ToBlockPos(world) : info.blockValueRef.BlockPosition;
+        }
+
         /// <summary>
         /// 重置区域禁放补丁：拦截在定时重置区域内放置领地石/睡袋
         /// </summary>
@@ -91,7 +104,7 @@ namespace SdtdServerKit.HarmonyPatchers
                         continue;
                     }
 
-                    bool isLandClaim = block is BlockLandClaim;
+                    bool isLandClaim = IsLandClaimBlock(block);
                     bool isBedroll = block is BlockSleepingBag;
 
                     if (!isLandClaim && !isBedroll)
@@ -99,8 +112,9 @@ namespace SdtdServerKit.HarmonyPatchers
                         continue;
                     }
 
-                    var existingBlock = world.GetBlock(info.pos).Block;
-                    if (isLandClaim && existingBlock is BlockLandClaim)
+                    Vector3i pos = ResolveBlockPos(world, info);
+                    var existingBlock = world.GetBlock(pos).Block;
+                    if (isLandClaim && IsLandClaimBlock(existingBlock))
                     {
                         continue;
                     }
@@ -110,13 +124,13 @@ namespace SdtdServerKit.HarmonyPatchers
                     }
 
                     bool hitChunkResetLand = isLandClaim && banLandClaim
-                        && chunkReset.IsInResetArea(info.pos.x, info.pos.z);
+                        && chunkReset.IsInResetArea(pos.x, pos.z);
                     bool hitChunkResetBed = isBedroll && banBedroll
-                        && chunkReset.IsInResetArea(info.pos.x, info.pos.z);
+                        && chunkReset.IsInResetArea(pos.x, pos.z);
                     bool hitPoiLand = isLandClaim && banPoiLandClaim
-                        && Functions.PoiProtectionZone.IsInLandClaimZone(info.pos);
+                        && Functions.PoiProtectionZone.IsInLandClaimZone(pos);
                     bool hitPoiBed = isBedroll && banPoiBedroll
-                        && Functions.PoiProtectionZone.IsInBedZone(info.pos);
+                        && Functions.PoiProtectionZone.IsInBedZone(pos);
 
                     if (!hitChunkResetLand && !hitChunkResetBed && !hitPoiLand && !hitPoiBed)
                     {
@@ -124,7 +138,7 @@ namespace SdtdServerKit.HarmonyPatchers
                     }
 
                     returned ??= new List<BlockChangeInfo>();
-                    returned.Add(new BlockChangeInfo(info.clrIdx, info.pos, world.GetBlock(info.pos)));
+                    returned.Add(new BlockChangeInfo(info.blockValueRef, world.GetBlock(pos)));
 
                     if (isLandClaim)
                     {
@@ -162,7 +176,7 @@ namespace SdtdServerKit.HarmonyPatchers
                     else if (hitPoiLand) reason = "系统房领地石";
                     else reason = "系统房睡袋";
 
-                    CustomLogger.Debug($"区域禁放：玩家 {clientInfo.entityId} 在 ({info.pos.x},{info.pos.z}) 放置 {reason} 已被拦截");
+                    CustomLogger.Debug($"区域禁放：玩家 {clientInfo.entityId} 在 ({pos.x},{pos.z}) 放置 {reason} 已被拦截");
                 }
 
                 if (returned != null && returned.Count > 0)
@@ -325,7 +339,7 @@ namespace SdtdServerKit.HarmonyPatchers
                     return;
                 }
 
-                __instance.World.ChunkClusters[0].ChunkProvider.SetSpawnPointList(customSpawnPoints);
+                __instance.World.ChunkCache.ChunkProvider.SetSpawnPointList(customSpawnPoints);
                 
                 _cInfo.SendPackage(NetPackageManager.GetPackage<NetPackageWorldSpawnPoints>().Setup(__instance.GetSpawnPointList()));
 

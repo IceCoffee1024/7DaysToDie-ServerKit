@@ -53,5 +53,11 @@
         /// 是否将日志同步输出到游戏控制台
         /// </summary>
         public bool EnableConsoleOutput { get; set; } = true;
+
+        /// <summary>
+        /// 是否在开服后改写游戏内置 XML（blocks/items/gameevents）以支持在线 ty-rpi 命令；
+        /// 默认关闭以避免 PS5/Xbox 等跨平台联机客户端提示 Remote data verification failed（#60）
+        /// </summary>
+        public bool EnableWorldXmlRewrite { get; set; } = false;
     }
 }

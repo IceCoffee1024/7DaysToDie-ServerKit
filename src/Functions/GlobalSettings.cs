@@ -67,7 +67,15 @@ namespace SdtdServerKit.Functions
             {
                 var original = AccessTools.Method(typeof(World), nameof(World.AddFallingBlock));
                 var patch = AccessTools.Method(typeof(WorldPatcher), nameof(WorldPatcher.Before_AddFallingBlock));
-                if (Settings.EnableFallingBlockProtection)
+                if (PerfGatewayCompat.IsStabilityOffloadActive())
+                {
+                    ModApi.Harmony.Unpatch(original, patch);
+                    if (Settings.EnableFallingBlockProtection)
+                    {
+                        CustomLogger.Info("检测到 7DTDPerfGateway 坍塌引擎已启用，已自动避让掉落方块保护 (World.AddFallingBlock)。");
+                    }
+                }
+                else if (Settings.EnableFallingBlockProtection)
                 {
                     ModApi.Harmony.Patch(original, prefix: new HarmonyMethod(patch));
                 }

@@ -79,17 +79,19 @@ namespace SdtdServerKit.HarmonyPatchers
         {
             yield return _waitBriefly;
 
+            var world = GameManager.Instance?.World;
             for (int i = 0; i < landClaims.Count; i++)
             {
                 var change = landClaims[i];
+                Vector3i pos = world != null ? change.blockValueRef.ToBlockPos(world) : change.blockValueRef.BlockPosition;
                 try
                 {
-                    RemoveMapMarkerByPosition(clientInfo, change.pos, "land_claim", EnumMapObjectType.LandClaim);
-                    GiveItemToPlayer(clientInfo, player, change.pos, change.blockValue);
+                    RemoveMapMarkerByPosition(clientInfo, pos, "land_claim", EnumMapObjectType.LandClaim);
+                    GiveItemToPlayer(clientInfo, player, pos, change.blockValue);
                 }
                 catch (Exception ex)
                 {
-                    CustomLogger.Error(ex, $"禁放返还：返还领地石失败 - 位置 {change.pos}");
+                    CustomLogger.Error(ex, $"禁放返还：返还领地石失败 - 位置 {pos}");
                 }
             }
         }
@@ -102,17 +104,19 @@ namespace SdtdServerKit.HarmonyPatchers
         {
             yield return _waitBriefly;
 
+            var world = GameManager.Instance?.World;
             for (int i = 0; i < beds.Count; i++)
             {
                 var change = beds[i];
+                Vector3i pos = world != null ? change.blockValueRef.ToBlockPos(world) : change.blockValueRef.BlockPosition;
                 try
                 {
-                    RemoveMapMarkerByOwner(clientInfo, player, change.pos, "sleeping_bag", EnumMapObjectType.SleepingBag);
-                    GiveItemToPlayer(clientInfo, player, change.pos, change.blockValue);
+                    RemoveMapMarkerByOwner(clientInfo, player, pos, "sleeping_bag", EnumMapObjectType.SleepingBag);
+                    GiveItemToPlayer(clientInfo, player, pos, change.blockValue);
                 }
                 catch (Exception ex)
                 {
-                    CustomLogger.Error(ex, $"禁放返还：返还睡袋失败 - 位置 {change.pos}");
+                    CustomLogger.Error(ex, $"禁放返还：返还睡袋失败 - 位置 {pos}");
                 }
             }
 
@@ -127,7 +131,7 @@ namespace SdtdServerKit.HarmonyPatchers
                         persistentPlayerData,
                         new List<BlockChangeInfo>
                         {
-                            new BlockChangeInfo(persistentPlayerData.BedrollPos, serverBedroll, false, false)
+                            new BlockChangeInfo(new BlockValueRef(persistentPlayerData.BedrollPos), serverBedroll, false, false)
                         },
                         clientInfo.entityId));
                 }
@@ -196,7 +200,8 @@ namespace SdtdServerKit.HarmonyPatchers
             int entityId = CreateItemEntity(dropPos, itemStack, clientInfo.entityId);
             if (entityId != -1)
             {
-                GameManager.Instance.CollectEntityServer(entityId, clientInfo.entityId);
+                clientInfo.SendPackage(NetPackageManager.GetPackage<NetPackageEntityCollect>().Setup(entityId, clientInfo.entityId));
+                GameManager.Instance.World?.RemoveEntity(entityId, EnumRemoveEntityReason.Despawned);
             }
         }
 

@@ -148,8 +148,12 @@ namespace SdtdServerKit.Utilities
             {
                 bPrefabCopiedIntoWorld = true
             };
-            dynamicPrefabDecorator.GetDynamicPrefabs().Add(prefabInstance);
-            dynamicPrefabDecorator.GetPOIPrefabs().Add(prefabInstance);
+            var allPrefabs = new List<PrefabInstance>();
+            dynamicPrefabDecorator.GetAllPrefabs(allPrefabs);
+            allPrefabs.Add(prefabInstance);
+            var poiPrefabs = new List<PrefabInstance>();
+            dynamicPrefabDecorator.GetPOIPrefabs(poiPrefabs);
+            poiPrefabs.Add(prefabInstance);
             dynamicPrefabDecorator.Save(PathAbstractions.WorldsSearchPaths.GetLocation(GameManager.Instance.World.ChunkCache.Name, null, null).FullPath);
             return prefabInstanceId;
         }
@@ -162,14 +166,13 @@ namespace SdtdServerKit.Utilities
         public static bool RemovePrefabFromRWG(int prefabInstanceId)
         {
             var dynamicPrefabDecorator = GameManager.Instance.GetDynamicPrefabDecorator();
-            var dynamicPrefabs = dynamicPrefabDecorator.GetDynamicPrefabs();
-            var POIPrefabs = dynamicPrefabDecorator.GetPOIPrefabs();
+            var dynamicPrefabs = new List<PrefabInstance>();
+            dynamicPrefabDecorator.GetAllPrefabs(dynamicPrefabs);
             foreach (var prefabInstance in dynamicPrefabs)
             {
                 if (prefabInstance != null && prefabInstance.id == prefabInstanceId)
                 {
-                    dynamicPrefabs.Remove(prefabInstance);
-                    POIPrefabs.Remove(prefabInstance);
+                    dynamicPrefabDecorator.RemoveWorldPrefab(prefabInstance);
                     dynamicPrefabDecorator.Save(PathAbstractions.WorldsSearchPaths.GetLocation(GameManager.Instance.World.ChunkCache.Name, null, null).FullPath);
                     return true;
                 }

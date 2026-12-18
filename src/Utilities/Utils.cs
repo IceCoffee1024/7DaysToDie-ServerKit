@@ -212,7 +212,7 @@
 
             if (args.Contains('\"'))
             {
-                throw new Exception("Parameters should not contain the character double quotes.");
+                args = args.Replace('\"', '\'');
             }
 
             if (args.Contains(' '))
@@ -235,9 +235,21 @@
             try
             {
                 var dict = caseInsensitive ? Localization.mDictionaryCaseInsensitive : Localization.mDictionary;
-                if (dict.TryGetValue(key, out string[] values))
+                if (dict != null && dict.TryGetValue(key, out string[] values))
                 {
-                    return values[(int)language] ?? string.Empty;
+                    int idx = (int)language;
+                    if (Localization.Dictionary != null && Localization.Dictionary.TryGetValue("KEY", out string[] headers))
+                    {
+                        int mapped = Array.LastIndexOf(headers, language.ToString().ToLowerInvariant());
+                        if (mapped >= 0)
+                        {
+                            idx = mapped;
+                        }
+                    }
+                    if (idx >= 0 && idx < values.Length)
+                    {
+                        return values[idx] ?? string.Empty;
+                    }
                 }
 
                 return string.Empty;

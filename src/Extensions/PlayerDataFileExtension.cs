@@ -14,11 +14,80 @@ namespace SdtdServerKit.Extensions
         /// <param name="itemName">The name of the item.</param>
         /// <param name="language"></param>
         /// <returns>The total stack count of the item.</returns>
+        internal static bool TryReadGridBlob(MemoryStream? blob, bool hasSelectedSlot, out ItemStackGrid grid, out byte version, out byte selectedSlot)
+        {
+            grid = new ItemStackGrid();
+            version = 1;
+            selectedSlot = 0;
+            if (blob == null || blob.Length == 0)
+            {
+                return false;
+            }
+
+            byte ver = 1;
+            byte sel = 0;
+            ItemStackGrid parsed = new ItemStackGrid();
+            StreamUtils.FromBlob(blob, br =>
+            {
+                ver = br.ReadByte();
+                parsed.ReadInto(br, StreamModeRead.Persistency);
+                if (hasSelectedSlot && br.BaseStream.Position < br.BaseStream.Length)
+                {
+                    sel = br.ReadByte();
+                }
+            });
+            grid = parsed;
+            version = ver;
+            selectedSlot = sel;
+            return true;
+        }
+
+        internal static MemoryStream WriteGridBlob(ItemStackGrid grid, byte version, bool hasSelectedSlot, byte selectedSlot)
+        {
+            return StreamUtils.ToBlob(bw =>
+            {
+                ((BinaryWriter)bw).Write(version);
+                grid.Write(bw, StreamModeWrite.Persistency);
+                if (hasSelectedSlot)
+                {
+                    ((BinaryWriter)bw).Write(selectedSlot);
+                }
+            });
+        }
+
+        private static ItemStack[] ReadBagSlots(PlayerDataFile pdf)
+        {
+            if (TryReadGridBlob(pdf.bagData, false, out var grid, out _, out _) && grid.items != null)
+            {
+                return grid.items;
+            }
+            return Array.Empty<ItemStack>();
+        }
+
+        private static ItemStack[] ReadInventorySlots(PlayerDataFile pdf)
+        {
+            if (TryReadGridBlob(pdf.inventoryData, true, out var grid, out _, out _) && grid.items != null)
+            {
+                return grid.items;
+            }
+            return Array.Empty<ItemStack>();
+        }
+
+        private static Equipment ReadEquipmentBlob(PlayerDataFile pdf)
+        {
+            var eq = new Equipment();
+            if (pdf.equipmentData != null && pdf.equipmentData.Length > 0)
+            {
+                StreamUtils.FromBlob(pdf.equipmentData, br => eq.ReadInto(br, StreamModeRead.Persistency));
+            }
+            return eq;
+        }
+
         public static int GetInventoryStackCount(this PlayerDataFile pdf, string itemName, Language language)
         {
             int count = 0;
-            var bag = ProcessInv(pdf.bag, pdf.id, language);
-            var belt = ProcessInv(pdf.inventory, pdf.id, language);
+            var bag = ProcessInv(ReadBagSlots(pdf), pdf.id, language);
+            var belt = ProcessInv(ReadInventorySlots(pdf), pdf.id, language);
 
             foreach (var item in bag)
             {
@@ -53,9 +122,9 @@ namespace SdtdServerKit.Extensions
             {
                 return new Models.Inventory()
                 {
-                    Bag = ProcessInv(pdf.bag, pdf.id, language),
-                    Belt = ProcessInv(pdf.inventory, pdf.id, language),
-                    Equipment = ProcessEqu(pdf.equipment, pdf.id, language)
+                    Bag = ProcessInv(ReadBagSlots(pdf), pdf.id, language),
+                    Belt = ProcessInv(ReadInventorySlots(pdf), pdf.id, language),
+                    Equipment = ProcessEqu(ReadEquipmentBlob(pdf), pdf.id, language)
                 };
             }
             catch (Exception ex)
@@ -71,9 +140,12 @@ namespace SdtdServerKit.Extensions
             foreach (var field in sourceFields)
             {
                 var invItem = CreateInvItem(field.itemValue, field.count, entityId, language);
-                if (invItem != null && field.itemValue.Modifications != null)
+                if (invItem != null)
                 {
-                    ProcessParts(field.itemValue.Modifications, invItem, entityId, language);
+                    if (field.itemValue.modifications != null)
+                    {
+                        ProcessParts(field.itemValue.modifications, invItem, entityId, language);
+                    }
                     target.Add(invItem);
                 }
             }
@@ -98,7 +170,10 @@ namespace SdtdServerKit.Extensions
                 var invItem = CreateInvItem(itemValue, 1, entityId, language);
                 if (invItem != null)
                 {
-                    ProcessParts(itemValue.Modifications, invItem, entityId, language);
+                    if (itemValue.modifications != null)
+                    {
+                        ProcessParts(itemValue.modifications, invItem, entityId, language);
+                    }
                     target.Add(invItem);
                 }
             }
@@ -115,9 +190,9 @@ namespace SdtdServerKit.Extensions
             for (int i = 0; i < length; i++)
             {
                 var partItem = CreateInvItem(parts[i], 1, entityId, language);
-                if (partItem != null && parts[i].Modifications != null)
+                if (partItem != null && parts[i].modifications != null)
                 {
-                    ProcessParts(parts[i].Modifications, partItem, entityId, language);
+                    ProcessParts(parts[i].modifications, partItem, entityId, language);
                 }
 
                 itemParts[i] = partItem;
